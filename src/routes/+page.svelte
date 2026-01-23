@@ -1,0 +1,731 @@
+<script lang="ts">
+	import {
+		parseCSV,
+		formatDate,
+		groupPatientData,
+		calculateDAOHBatch,
+		generateDefaultIndexDates,
+		type DateFormat
+	} from '$lib/utils.svelte.js';
+	import type { PatientEvent, IndexEntry, DAOHResult, CalculationSettings } from '$lib/types';
+
+	// State variables
+	let patientData: PatientEvent[] = $state([]);
+	let groupedPatientData: Map<string, PatientEvent[]> = $state(new Map());
+	let indexData: IndexEntry[] = $state([]);
+	let results: DAOHResult[] = $state([]);
+
+	let settings = $state<CalculationSettings>({
+		daohPeriod: 90,
+		calcType: 'days',
+		zeroIfDead: false
+	});
+
+	let mingapHours = $state(12);
+	let dateFormat: DateFormat = $state('dmy');
+
+	let itemsPerPage = $state(20);
+	let currentPageIndex = $state(1);
+	let currentPageResults = $state(1);
+	let previewRowsData = $state(5);
+	let previewRowsIndex = $state(5);
+
+	let fileInput: HTMLInputElement;
+
+	let parseProgress = $state(0);
+	let isParsing = $state(false);
+
+	let indexProgress = $state(0);
+	let isGeneratingIndex = $state(false);
+
+	let calcProgress = $state(0);
+	let isCalculating = $state(false);
+
+	let theFile = $state();
+
+	async function handleFileChange(e: Event) {
+		const file = (e.target as HTMLInputElement).files?.[0];
+		if (!file) return;
+
+		theFile = file;
+		dealWithData();
+	}
+
+	async function dealWithData() {
+		if (!theFile) return;
+
+		//reset the index and results
+		indexData = [];
+		results = [];
+		patientData = [];
+
+		// Now read in new data
+		isParsing = true;
+		parseProgress = 0;
+
+		const text = await theFile.text();
+
+		// Parse with real progress
+		patientData = await parseCSV(text, dateFormat, (pct) => {
+			parseProgress = pct;
+		});
+
+		// Pre-group and sort patient data once
+		groupedPatientData = groupPatientData(patientData);
+		console.log('Grouped patient data:', groupedPatientData);
+		isParsing = false;
+
+		// Generate index dates with progress
+		isGeneratingIndex = true;
+		indexProgress = 0;
+
+		indexData = await generateDefaultIndexDates(patientData, (pct) => {
+			indexProgress = pct;
+		});
+
+		isGeneratingIndex = false;
+	}
+
+	// Derived paginated data
+	const paginatedIndex = $derived(
+		indexData.slice((currentPageIndex - 1) * itemsPerPage, currentPageIndex * itemsPerPage)
+	);
+	const paginatedResults = $derived(
+		results.slice((currentPageResults - 1) * itemsPerPage, currentPageResults * itemsPerPage)
+	);
+
+	const previewData = $derived(patientData.slice(0, previewRowsData));
+	const previewIndex = $derived(indexData.slice(0, previewRowsIndex));
+
+	const totalIndexPages = $derived(Math.ceil(indexData.length / itemsPerPage));
+	const totalResultsPages = $derived(Math.ceil(results.length / itemsPerPage));
+
+	async function calculateDAOH() {
+		if (patientData.length === 0 || indexData.length === 0) return;
+
+		isCalculating = true;
+		calcProgress = 0;
+
+		results = await calculateDAOHBatch(
+			groupedPatientData,
+			indexData,
+			{
+				calcType: settings.calcType,
+				daohPeriod: settings.daohPeriod,
+				zeroIfDead: settings.zeroIfDead,
+				mingapHours: mingapHours
+			},
+			(pct) => {
+				calcProgress = pct;
+			}
+		);
+
+		isCalculating = false;
+		calcProgress = 0;
+		currentPageResults = 1;
+	}
+
+	async function regenerateIndex() {
+		if (patientData.length === 0) return;
+
+		isGeneratingIndex = true;
+		indexProgress = 0;
+
+		indexData = await generateDefaultIndexDates(patientData, (pct) => {
+			indexProgress = pct;
+		});
+
+		isGeneratingIndex = false;
+		currentPageIndex = 1;
+	}
+
+	function downloadResults() {
+		if (results.length === 0) return;
+
+		const headers = ['PatientID', 'IndexDate', 'Nadmins', 'DIH', 'DD', 'DAOH', 'DAOH(%)'];
+		const csvRows = results.map((r) => [
+			r.patientID,
+			r.indexDate,
+			r.Nadmins,
+			r.dih,
+			r.dd,
+			r.daoh,
+			r.daohPC
+		]);
+
+		let csvContent = headers.join(',') + '\n';
+		csvContent += csvRows.map((row) => row.join(',')).join('\n');
+
+		const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+		const link = document.createElement('a');
+		link.href = URL.createObjectURL(blob);
+		link.download = `daoh_results_${new Date().toISOString().slice(0, 10)}.csv`;
+		link.click();
+		URL.revokeObjectURL(link.href);
+	}
+
+	$effect(() => {
+		if (!isParsing) parseProgress = 0;
+		if (!isGeneratingIndex) indexProgress = 0;
+		if (!isCalculating) calcProgress = 0;
+	});
+</script>
+
+<main>
+	<h1>Days Alive and Out of Hospital (DAOH) Calculator</h1>
+
+	<div class="grid-container">
+		<!-- Settings Box -->
+		<div class="box settings-box">
+			<h3>Settings</h3>
+			<div class="form-group">
+				<label>
+					DAOH Period (days):
+					<input type="number" bind:value={settings.daohPeriod} min="1" />
+				</label>
+			</div>
+
+			<div class="form-group">
+				<label>
+					Merge gap threshold (hours):
+					<input type="number" bind:value={mingapHours} min="0" step="0.5" />
+				</label>
+				<small>(0 = only merge on overlap)</small>
+			</div>
+
+			<div class="form-group">
+				<label>
+					Calculation Type:
+					<select bind:value={settings.calcType}>
+						<option value="days">Days</option>
+						<option value="nights">Nights</option>
+						<option value="exact">Exact</option>
+					</select>
+				</label>
+			</div>
+
+			<div class="form-group checkbox">
+				<label>
+					<input type="checkbox" bind:checked={settings.zeroIfDead} />
+					Set DAOH=0 if patient died
+				</label>
+			</div>
+		</div>
+
+		<!-- Upload CSV Box -->
+		<div class="box upload-box">
+			<h3>Upload CSV</h3>
+			<div class="form-group">
+				<label>
+					Date format:
+					<select bind:value={dateFormat} onchange={dealWithData}>
+						<option value="dmy">DD/MM/YY or DD/MM/YYYY</option>
+						<option value="mdy">MM/DD/YY or MM/DD/YYYY</option>
+						<option value="ymd">YYYY-MM-DD</option>
+					</select>
+				</label>
+			</div>
+
+			<div class="form-group">
+				<input type="file" accept=".csv" bind:this={fileInput} onchange={handleFileChange} />
+			</div>
+
+			{#if isParsing}
+				<div class="progress">
+					<label>Parsing CSV… {parseProgress}%</label>
+					<progress value={parseProgress} max="100"></progress>
+				</div>
+			{/if}
+
+			{#if patientData.length > 0}
+				<div class="data-preview">
+					<h4>Data Preview ({patientData.length} rows)</h4>
+					<div class="table-container">
+						<table class="preview-table">
+							<thead>
+								<tr>
+									<th>PatientID</th>
+									<th>Admission</th>
+									<th>Discharge</th>
+									<th>DOD</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each previewData as row}
+									<tr>
+										<td>{row.patientID}</td>
+										<td>{formatDate(row.admission)}</td>
+										<td>{formatDate(row.discharge)}</td>
+										<td>{row.dod ? formatDate(row.dod) : '—'}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+					{#if patientData.length > previewRowsData}
+						<small class="preview-note"
+							>Showing first {previewRowsData} of {patientData.length} rows</small
+						>
+					{/if}
+				</div>
+			{/if}
+		</div>
+
+		<!-- Index Dates Box -->
+		<div class="box index-box">
+			<h3>Index Dates</h3>
+
+			{#if patientData.length > 0}
+				<button onclick={regenerateIndex} disabled={isGeneratingIndex} class="action-btn">
+					Generate Default Index Dates
+				</button>
+
+				{#if isGeneratingIndex}
+					<div class="progress">
+						<label>Building patient index… {indexProgress}%</label>
+						<progress value={indexProgress} max="100"></progress>
+					</div>
+				{/if}
+
+				{#if indexData.length > 0}
+					<div class="data-preview">
+						<h4>Index Preview ({indexData.length} patients)</h4>
+						<div class="table-container">
+							<table class="preview-table">
+								<thead>
+									<tr>
+										<th>PatientID</th>
+										<th>Index Date</th>
+									</tr>
+								</thead>
+								<tbody>
+									{#each previewIndex as entry}
+										<tr>
+											<td>{entry.patientID}</td>
+											<td>
+												<input
+													type="date"
+													class="date-input"
+													value={formatDate(entry.indexDate)}
+													onchange={(e) => {
+														const val = (e.target as HTMLInputElement).value;
+														if (val) {
+															const found = indexData.find((d) => d.patientID === entry.patientID);
+															if (found) found.indexDate = new Date(val);
+														}
+													}}
+												/>
+											</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+						{#if indexData.length > previewRowsIndex}
+							<small class="preview-note"
+								>Showing first {previewRowsIndex} of {indexData.length} patients</small
+							>
+						{/if}
+					</div>
+				{/if}
+			{:else}
+				<p class="placeholder-text">Upload CSV data to generate index dates</p>
+			{/if}
+		</div>
+	</div>
+
+	<!-- Calculate Button -->
+	{#if indexData.length > 0}
+		<div class="calculate-section">
+			<button onclick={calculateDAOH} disabled={isCalculating} class="calculate-btn">
+				Calculate DAOH
+			</button>
+
+			{#if isCalculating}
+				<div class="progress-container">
+					<div>Calculating DAOH for {indexData.length} patients...</div>
+					<progress value={calcProgress} max="100"></progress>
+					<span>{calcProgress}%</span>
+				</div>
+			{/if}
+		</div>
+	{/if}
+
+	<!-- Results Box (Full Width) -->
+	{#if results.length > 0}
+		<div class="box results-box">
+			<div class="results-header">
+				<h3>Results ({results.length} patients)</h3>
+				<button onclick={downloadResults} class="download-btn">Download CSV</button>
+			</div>
+
+			<div class="pagination">
+				<span>Page {currentPageResults} of {totalResultsPages}</span>
+				<div class="pagination-buttons">
+					<button
+						onclick={() => (currentPageResults = Math.max(1, currentPageResults - 1))}
+						disabled={currentPageResults === 1}
+						class="pagination-btn"
+					>
+						← Prev
+					</button>
+					<button
+						onclick={() =>
+							(currentPageResults = Math.min(totalResultsPages, currentPageResults + 1))}
+						disabled={currentPageResults === totalResultsPages}
+						class="pagination-btn"
+					>
+						Next →
+					</button>
+				</div>
+			</div>
+
+			<div class="table-container">
+				<table class="results-table">
+					<thead>
+						<tr>
+							<th>PatientID</th>
+							<th>IndexDate</th>
+							<th>Nadmins</th>
+							<th>DIH</th>
+							<th>DD</th>
+							<th>DAOH</th>
+							<th>DAOH (%)</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each paginatedResults as r}
+							<tr>
+								<td>{r.patientID}</td>
+								<td>{r.indexDate}</td>
+								<td>{r.Nadmins}</td>
+								<td>{r.dih}</td>
+								<td>{r.dd}</td>
+								<td class="highlight">{r.daoh}</td>
+								<td class="highlight">{r.daohPC}%</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	{/if}
+</main>
+
+<style>
+	main {
+		font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+		margin: 0 auto;
+		padding: 2rem;
+		max-width: 1400px;
+	}
+
+	h1 {
+		font-size: 2rem;
+		margin-bottom: 2rem;
+		color: #2c3e50;
+		text-align: center;
+	}
+
+	h3 {
+		font-size: 1.3rem;
+		margin: 0 0 1rem 0;
+		color: #34495e;
+		border-bottom: 2px solid #3498db;
+		padding-bottom: 0.5rem;
+	}
+
+	h4 {
+		font-size: 1rem;
+		margin: 1rem 0 0.5rem 0;
+		color: #555;
+	}
+
+	/* Grid Layout */
+	.grid-container {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+		gap: 1.5rem;
+		margin-bottom: 2rem;
+	}
+
+	@media (min-width: 1024px) {
+		.grid-container {
+			grid-template-columns: repeat(3, 1fr);
+		}
+	}
+
+	/* Box Styling */
+	.box {
+		background: white;
+		border: 1px solid #e0e0e0;
+		border-radius: 8px;
+		padding: 1.5rem;
+		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+		transition: box-shadow 0.3s ease;
+	}
+
+	.box:hover {
+		box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+	}
+
+	.results-box {
+		grid-column: 1 / -1;
+	}
+
+	/* Form Groups */
+	.form-group {
+		margin-bottom: 1rem;
+	}
+
+	.form-group.checkbox {
+		margin-top: 1rem;
+	}
+
+	label {
+		display: block;
+		margin-bottom: 0.25rem;
+		color: #555;
+		font-weight: 500;
+	}
+
+	input[type='number'],
+	input[type='file'],
+	select {
+		width: 100%;
+		padding: 0.5rem;
+		border: 1px solid #ddd;
+		border-radius: 4px;
+		font-size: 0.95rem;
+		margin-top: 0.25rem;
+	}
+
+	input[type='checkbox'] {
+		width: auto;
+		margin-right: 0.5rem;
+	}
+
+	small {
+		display: block;
+		color: #777;
+		font-size: 0.85rem;
+		margin-top: 0.25rem;
+		font-style: italic;
+	}
+
+	/* Buttons */
+	button {
+		background-color: #3498db;
+		color: white;
+		padding: 0.6rem 1.2rem;
+		border: none;
+		cursor: pointer;
+		border-radius: 4px;
+		font-size: 0.95rem;
+		font-weight: 500;
+		transition: background-color 0.2s ease;
+	}
+
+	button:hover:not(:disabled) {
+		background-color: #2980b9;
+	}
+
+	button:disabled {
+		background-color: #bdc3c7;
+		cursor: not-allowed;
+	}
+
+	.action-btn {
+		width: 100%;
+		margin-bottom: 1rem;
+	}
+
+	.calculate-btn {
+		background-color: #27ae60;
+		font-size: 1.1rem;
+		padding: 0.8rem 2rem;
+	}
+
+	.calculate-btn:hover:not(:disabled) {
+		background-color: #229954;
+	}
+
+	.download-btn {
+		background-color: #9b59b6;
+		padding: 0.5rem 1rem;
+	}
+
+	.download-btn:hover {
+		background-color: #8e44ad;
+	}
+
+	.pagination-btn {
+		padding: 0.4rem 0.8rem;
+		font-size: 0.9rem;
+	}
+
+	/* Calculate Section */
+	.calculate-section {
+		text-align: center;
+		margin: 2rem 0;
+	}
+
+	/* Progress */
+	.progress,
+	.progress-container {
+		margin: 1rem 0;
+	}
+
+	progress {
+		width: 100%;
+		height: 24px;
+		border-radius: 4px;
+	}
+
+	progress::-webkit-progress-bar {
+		background-color: #ecf0f1;
+		border-radius: 4px;
+	}
+
+	progress::-webkit-progress-value {
+		background-color: #3498db;
+		border-radius: 4px;
+	}
+
+	/* Data Preview */
+	.data-preview {
+		margin-top: 1rem;
+	}
+
+	.preview-note {
+		display: block;
+		text-align: center;
+		margin-top: 0.5rem;
+		color: #888;
+	}
+
+	.placeholder-text {
+		color: #999;
+		text-align: center;
+		padding: 2rem;
+		font-style: italic;
+	}
+
+	/* Tables */
+	.table-container {
+		overflow-x: auto;
+		margin-top: 0.5rem;
+	}
+
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 0.9rem;
+	}
+
+	th,
+	td {
+		border: 1px solid #ddd;
+		padding: 0.6rem;
+		text-align: center;
+	}
+
+	th {
+		background-color: #34495e;
+		color: white;
+		font-weight: 600;
+		position: sticky;
+		top: 0;
+		z-index: 10;
+	}
+
+	tbody tr:nth-child(even) {
+		background-color: #f8f9fa;
+	}
+
+	tbody tr:hover {
+		background-color: #e8f4f8;
+	}
+
+	.preview-table {
+		font-size: 0.85rem;
+	}
+
+	.preview-table th {
+		background-color: #7f8c8d;
+	}
+
+	.date-input {
+		border: 1px solid #ddd;
+		padding: 0.3rem;
+		border-radius: 3px;
+		font-size: 0.85rem;
+		width: 100%;
+	}
+
+	/* Results */
+	.results-header {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 1rem;
+	}
+
+	.results-header h3 {
+		margin: 0;
+		border: none;
+	}
+
+	.pagination {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		margin-bottom: 1rem;
+		padding: 0.5rem 0;
+	}
+
+	.pagination-buttons {
+		display: flex;
+		gap: 0.5rem;
+	}
+
+	.results-table td.highlight {
+		background-color: #d5f4e6;
+		font-weight: 600;
+	}
+
+	/* Responsive */
+	@media (max-width: 768px) {
+		main {
+			padding: 1rem;
+		}
+
+		h1 {
+			font-size: 1.5rem;
+		}
+
+		.grid-container {
+			grid-template-columns: 1fr;
+		}
+
+		.box {
+			padding: 1rem;
+		}
+
+		.results-header {
+			flex-direction: column;
+			gap: 1rem;
+			align-items: flex-start;
+		}
+
+		.pagination {
+			flex-direction: column;
+			gap: 0.5rem;
+			align-items: stretch;
+		}
+
+		.pagination-buttons {
+			justify-content: space-between;
+		}
+	}
+</style>
