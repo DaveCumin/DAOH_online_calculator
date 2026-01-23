@@ -129,6 +129,13 @@ export function formatDate(d: Date): string {
 	const dd = String(d.getDate()).padStart(2, '0');
 	return `${yyyy}-${mm}-${dd}`;
 }
+export function formatDateForDisplay(d: Date): string {
+	if (!d || isNaN(d.getTime())) return '';
+	const yyyy = d.getFullYear();
+	const mmm = d.toLocaleString('default', { month: 'short' });
+	const dd = String(d.getDate()).padStart(2, '0');
+	return `${dd} ${mmm} ${yyyy}`;
+}
 
 // Optimized: Pre-group patient data by ID
 export function groupPatientData(events: PatientEvent[]): Map<string, PatientEvent[]> {
@@ -221,7 +228,7 @@ export function mergeOverlaps(
 		}
 	}
 	merged.push(current);
-	console.log('Merged stays:', merged);
+	//console.log('Merged stays:', merged);
 
 	return merged;
 }
@@ -257,12 +264,12 @@ export function calculateDAOHForPatient(
 	// Calculate total days in hospital - single pass
 	let dih = 0;
 	for (const stay of merged) {
-		console.log(
-			'Calculating DIH for stay:',
-			stay,
-			' : ',
-			daysBetween(stay.admission, stay.discharge, calcType)
-		);
+		// console.log(
+		// 	'Calculating DIH for stay:',
+		// 	stay,
+		// 	' : ',
+		// 	daysBetween(stay.admission, stay.discharge, calcType)
+		// );
 		dih += daysBetween(stay.admission, stay.discharge, calcType);
 	}
 

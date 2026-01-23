@@ -2,6 +2,7 @@
 	import {
 		parseCSV,
 		formatDate,
+		formatDateForDisplay,
 		groupPatientData,
 		calculateDAOHBatch,
 		generateDefaultIndexDates,
@@ -14,6 +15,7 @@
 	let groupedPatientData: Map<string, PatientEvent[]> = $state(new Map());
 	let indexData: IndexEntry[] = $state([]);
 	let results: DAOHResult[] = $state([]);
+	let editingPatientId = $state(null);
 
 	let settings = $state<CalculationSettings>({
 		daohPeriod: 90,
@@ -84,6 +86,9 @@
 		});
 
 		isGeneratingIndex = false;
+
+		//do the calculations
+		calculateDAOH();
 	}
 
 	// Derived paginated data
@@ -100,6 +105,11 @@
 	const totalIndexPages = $derived(Math.ceil(indexData.length / itemsPerPage));
 	const totalResultsPages = $derived(Math.ceil(results.length / itemsPerPage));
 
+	async function changedSetting() {
+		if (fileInput) {
+			calculateDAOH();
+		}
+	}
 	async function calculateDAOH() {
 		if (patientData.length === 0 || indexData.length === 0) return;
 
@@ -181,14 +191,20 @@
 			<div class="form-group">
 				<label>
 					DAOH Period (days):
-					<input type="number" bind:value={settings.daohPeriod} min="1" />
+					<input type="number" bind:value={settings.daohPeriod} min="1" oninput={changedSetting} />
 				</label>
 			</div>
 
 			<div class="form-group">
 				<label>
 					Merge gap threshold (hours):
-					<input type="number" bind:value={mingapHours} min="0" step="0.5" />
+					<input
+						type="number"
+						bind:value={mingapHours}
+						min="0"
+						step="0.5"
+						oninput={changedSetting}
+					/>
 				</label>
 				<small>(0 = only merge on overlap)</small>
 			</div>
@@ -254,9 +270,9 @@
 								{#each previewData as row}
 									<tr>
 										<td>{row.patientID}</td>
-										<td>{formatDate(row.admission)}</td>
-										<td>{formatDate(row.discharge)}</td>
-										<td>{row.dod ? formatDate(row.dod) : '—'}</td>
+										<td>{formatDateForDisplay(row.admission)}</td>
+										<td>{formatDateForDisplay(row.discharge)}</td>
+										<td>{row.dod ? formatDateForDisplay(row.dod) : '—'}</td>
 									</tr>
 								{/each}
 							</tbody>
@@ -302,19 +318,54 @@
 									{#each previewIndex as entry}
 										<tr>
 											<td>{entry.patientID}</td>
-											<td>
-												<input
-													type="date"
-													class="date-input"
-													value={formatDate(entry.indexDate)}
-													onchange={(e) => {
-														const val = (e.target as HTMLInputElement).value;
-														if (val) {
-															const found = indexData.find((d) => d.patientID === entry.patientID);
-															if (found) found.indexDate = new Date(val);
-														}
-													}}
-												/>
+
+											<td class="date-cell">
+												{#if editingPatientId === entry.patientID}
+													<!-- Edit mode -->
+													<input
+														type="date"
+														class="date-input"
+														value={formatDate(entry.indexDate)}
+														autofocus
+														onchange={(e) => {
+															const val = e.currentTarget.value;
+															if (val) {
+																const found = indexData.find(
+																	(d) => d.patientID === entry.patientID
+																);
+																if (found) {
+																	found.indexDate = new Date(val);
+
+																	entry.indexDate = found.indexDate;
+																}
+																calculateDAOH();
+															}
+															editingPatientId = null;
+														}}
+														onblur={() => (editingPatientId = null)}
+														onkeydown={(e) => {
+															if (e.key === 'Escape') editingPatientId = null;
+														}}
+													/>
+												{:else}
+													<!-- Display mode -->
+													<span class="date-display">
+														{formatDateForDisplay(entry.indexDate)}
+														<button
+															class="edit-btn"
+															title="Edit date"
+															onclick={() => (editingPatientId = entry.patientID)}
+														>
+															✏️
+															<!-- or use an SVG icon:
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                </svg>
+                -->
+														</button>
+													</span>
+												{/if}
 											</td>
 										</tr>
 									{/each}
@@ -337,10 +388,6 @@
 	<!-- Calculate Button -->
 	{#if indexData.length > 0}
 		<div class="calculate-section">
-			<button onclick={calculateDAOH} disabled={isCalculating} class="calculate-btn">
-				Calculate DAOH
-			</button>
-
 			{#if isCalculating}
 				<div class="progress-container">
 					<div>Calculating DAOH for {indexData.length} patients...</div>
