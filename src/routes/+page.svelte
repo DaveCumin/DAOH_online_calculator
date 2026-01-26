@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
 		parseCSV,
+		parseCSVHeaders,
 		formatDate,
 		formatDateForDisplay,
 		groupPatientData,
@@ -9,6 +10,8 @@
 		type DateFormat
 	} from '$lib/utils.svelte.js';
 	import type { PatientEvent, IndexEntry, DAOHResult, CalculationSettings } from '$lib/types';
+	import HeaderMapper from '$lib/HeaderMapper.svelte';
+	import DAOHStatistics from '$lib/DAOHStatistics.svelte';
 
 	// State variables
 	let patientData: PatientEvent[] = $state([]);
@@ -44,17 +47,48 @@
 	let isCalculating = $state(false);
 
 	let theFile = $state();
+	let csvHeaders: string[] = $state([]);
+	let showHeaderMapper = $state(false);
+	let columnMapping = $state<{
+		patientID: string;
+		admission: string;
+		discharge: string;
+		dod?: string;
+	} | null>(null);
 
 	async function handleFileChange(e: Event) {
 		const file = (e.target as HTMLInputElement).files?.[0];
 		if (!file) return;
 
 		theFile = file;
+
+		// Read and parse headers
+		const text = await file.text();
+		csvHeaders = parseCSVHeaders(text);
+
+		// Show header mapper
+		showHeaderMapper = true;
+	}
+
+	function handleHeaderMappingConfirm(mapping: {
+		patientID: string;
+		admission: string;
+		discharge: string;
+		dod?: string;
+	}) {
+		columnMapping = mapping;
+		showHeaderMapper = false;
 		dealWithData();
 	}
 
+	function handleHeaderMappingCancel() {
+		showHeaderMapper = false;
+		theFile = null;
+		if (fileInput) fileInput.value = '';
+	}
+
 	async function dealWithData() {
-		if (!theFile) return;
+		if (!theFile || !columnMapping) return;
 
 		//reset the index and results
 		indexData = [];
@@ -68,13 +102,12 @@
 		const text = await theFile.text();
 
 		// Parse with real progress
-		patientData = await parseCSV(text, dateFormat, (pct) => {
+		patientData = await parseCSV(text, dateFormat, columnMapping, (pct) => {
 			parseProgress = pct;
 		});
 
 		// Pre-group and sort patient data once
 		groupedPatientData = groupPatientData(patientData);
-		console.log('Grouped patient data:', groupedPatientData);
 		isParsing = false;
 
 		// Generate index dates with progress
@@ -106,10 +139,11 @@
 	const totalResultsPages = $derived(Math.ceil(results.length / itemsPerPage));
 
 	async function changedSetting() {
-		if (fileInput) {
+		if (fileInput && patientData.length > 0) {
 			calculateDAOH();
 		}
 	}
+
 	async function calculateDAOH() {
 		if (patientData.length === 0 || indexData.length === 0) return;
 
@@ -181,6 +215,14 @@
 	});
 </script>
 
+{#if showHeaderMapper}
+	<HeaderMapper
+		headers={csvHeaders}
+		onConfirm={handleHeaderMappingConfirm}
+		onCancel={handleHeaderMappingCancel}
+	/>
+{/if}
+
 <main>
 	<h1>Days Alive and Out of Hospital (DAOH) Calculator</h1>
 
@@ -212,7 +254,7 @@
 			<div class="form-group">
 				<label>
 					Calculation Type:
-					<select bind:value={settings.calcType}>
+					<select bind:value={settings.calcType} onchange={changedSetting}>
 						<option value="days">Days</option>
 						<option value="nights">Nights</option>
 						<option value="exact">Exact</option>
@@ -222,7 +264,7 @@
 
 			<div class="form-group checkbox">
 				<label>
-					<input type="checkbox" bind:checked={settings.zeroIfDead} />
+					<input type="checkbox" bind:checked={settings.zeroIfDead} onchange={changedSetting} />
 					Set DAOH=0 if patient died
 				</label>
 			</div>
@@ -234,7 +276,7 @@
 			<div class="form-group">
 				<label>
 					Date format:
-					<select bind:value={dateFormat} onchange={dealWithData}>
+					<select bind:value={dateFormat} onchange={dealWithData} disabled={!columnMapping}>
 						<option value="dmy">DD/MM/YY or DD/MM/YYYY</option>
 						<option value="mdy">MM/DD/YY or MM/DD/YYYY</option>
 						<option value="ymd">YYYY-MM-DD</option>
@@ -335,7 +377,6 @@
 																);
 																if (found) {
 																	found.indexDate = new Date(val);
-
 																	entry.indexDate = found.indexDate;
 																}
 																calculateDAOH();
@@ -353,16 +394,11 @@
 														{formatDateForDisplay(entry.indexDate)}
 														<button
 															class="edit-btn"
+															style="padding:0; background:none; border:none; cursor:pointer;"
 															title="Edit date"
 															onclick={() => (editingPatientId = entry.patientID)}
 														>
 															✏️
-															<!-- or use an SVG icon:
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                </svg>
-                -->
 														</button>
 													</span>
 												{/if}
@@ -405,6 +441,9 @@
 				<h3>Results ({results.length} patients)</h3>
 				<button onclick={downloadResults} class="download-btn">Download CSV</button>
 			</div>
+
+			<!-- Statistics Section -->
+			<DAOHStatistics {results} />
 
 			<div class="pagination">
 				<span>Page {currentPageResults} of {totalResultsPages}</span>
@@ -587,16 +626,6 @@
 		margin-bottom: 1rem;
 	}
 
-	.calculate-btn {
-		background-color: #27ae60;
-		font-size: 1.1rem;
-		padding: 0.8rem 2rem;
-	}
-
-	.calculate-btn:hover:not(:disabled) {
-		background-color: #229954;
-	}
-
 	.download-btn {
 		background-color: #9b59b6;
 		padding: 0.5rem 1rem;
@@ -702,12 +731,46 @@
 		background-color: #7f8c8d;
 	}
 
+	.date-cell {
+		position: relative;
+	}
+
+	.date-display {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+	}
+
+	.edit-btn {
+		background: none;
+		border: none;
+		padding: 0.25rem;
+		cursor: pointer;
+		color: #3498db;
+		display: inline-flex;
+		align-items: center;
+		transition: color 0.2s ease;
+	}
+
+	.edit-btn:hover {
+		color: #2980b9;
+		background-color: rgba(52, 152, 219, 0.1);
+		border-radius: 3px;
+	}
+
 	.date-input {
-		border: 1px solid #ddd;
-		padding: 0.3rem;
+		border: 1px solid #3498db;
+		padding: 0.4rem;
 		border-radius: 3px;
 		font-size: 0.85rem;
 		width: 100%;
+		box-shadow: 0 0 0 2px rgba(52, 152, 219, 0.2);
+	}
+
+	.date-input:focus {
+		outline: none;
+		border-color: #2980b9;
 	}
 
 	/* Results */

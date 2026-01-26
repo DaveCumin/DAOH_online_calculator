@@ -63,21 +63,34 @@ export function parseDateFlexible(raw: string, preferredFormat: DateFormat = 'dm
 		}
 	}
 
-	// Create date (local timezone — usually what you want for hospital data)
+	// Create date (local timezone – usually what you want for hospital data)
 	const date = new Date(y, m - 1, d, hours, minutes, seconds, 0);
 
 	return isNaN(date.getTime()) ? null : date;
 }
 
+// NEW: Parse CSV headers only
+export function parseCSVHeaders(csv: string): string[] {
+	const lines = csv.trim().split(/\r?\n/);
+	if (lines.length < 1) return [];
+	return lines[0].split(',').map((h) => h.trim());
+}
+
+// UPDATED: Parse CSV with column mapping
 export async function parseCSV(
 	csv: string,
 	dateFormat: DateFormat = 'dmy',
+	columnMapping: { patientID: string; admission: string; discharge: string; dod?: string },
 	onProgress?: (percent: number) => void
 ): Promise<PatientEvent[]> {
 	const lines = csv.trim().split(/\r?\n/);
 	if (lines.length < 2) return [];
 
-	const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
+	const headers = lines[0].split(',').map((h) => h.trim());
+
+	// Create index map for quick lookups
+	const headerIndex: Record<string, number> = {};
+	headers.forEach((h, i) => (headerIndex[h] = i));
 
 	const result: PatientEvent[] = [];
 	const totalRows = lines.length - 1;
@@ -91,14 +104,14 @@ export async function parseCSV(
 			if (!line.trim()) continue;
 
 			const values = line.split(',').map((v) => v.trim());
-			const row: Record<string, string> = {};
-			headers.forEach((h, idx) => (row[h] = values[idx] ?? ''));
 
 			const entry = {
-				patientID: row.patientid || row.patient || '',
-				admission: parseDateFlexible(row.admission, dateFormat),
-				discharge: parseDateFlexible(row.discharge, dateFormat),
-				dod: row.dod ? parseDateFlexible(row.dod, dateFormat) : null
+				patientID: values[headerIndex[columnMapping.patientID]] || '',
+				admission: parseDateFlexible(values[headerIndex[columnMapping.admission]], dateFormat),
+				discharge: parseDateFlexible(values[headerIndex[columnMapping.discharge]], dateFormat),
+				dod: columnMapping.dod
+					? parseDateFlexible(values[headerIndex[columnMapping.dod]], dateFormat)
+					: null
 			};
 
 			if (
@@ -129,6 +142,7 @@ export function formatDate(d: Date): string {
 	const dd = String(d.getDate()).padStart(2, '0');
 	return `${yyyy}-${mm}-${dd}`;
 }
+
 export function formatDateForDisplay(d: Date): string {
 	if (!d || isNaN(d.getTime())) return '';
 	const yyyy = d.getFullYear();
@@ -228,7 +242,6 @@ export function mergeOverlaps(
 		}
 	}
 	merged.push(current);
-	//console.log('Merged stays:', merged);
 
 	return merged;
 }
@@ -264,12 +277,6 @@ export function calculateDAOHForPatient(
 	// Calculate total days in hospital - single pass
 	let dih = 0;
 	for (const stay of merged) {
-		// console.log(
-		// 	'Calculating DIH for stay:',
-		// 	stay,
-		// 	' : ',
-		// 	daysBetween(stay.admission, stay.discharge, calcType)
-		// );
 		dih += daysBetween(stay.admission, stay.discharge, calcType);
 	}
 
@@ -322,7 +329,7 @@ export async function calculateDAOHBatch(
 ): Promise<DAOHResult[]> {
 	const results: DAOHResult[] = [];
 	const total = indexData.length;
-	const batchSize = 50; // Larger batches since we're faster now
+	const batchSize = 50;
 
 	for (let i = 0; i < total; i += batchSize) {
 		const end = Math.min(i + batchSize, total);
@@ -355,7 +362,6 @@ export async function calculateDAOHBatch(
 			onProgress(Math.round((end / total) * 100));
 		}
 
-		// Yield less frequently since we're faster
 		if (i % 100 === 0) {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		}
