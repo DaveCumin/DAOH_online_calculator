@@ -33,8 +33,11 @@
 	let itemsPerPage = $state(20);
 	let currentPageIndex = $state(1);
 	let currentPageResults = $state(1);
-	let previewRowsData = $state(5);
-	let previewRowsIndex = $state(5);
+
+	// New: pagination for previews
+	let currentPreviewDataPage = $state(1);
+	let currentPreviewIndexPage = $state(1);
+	const previewItemsPerPage = $state(5);
 
 	let fileInput: HTMLInputElement;
 
@@ -123,15 +126,30 @@
 		results.slice((currentPageResults - 1) * itemsPerPage, currentPageResults * itemsPerPage)
 	);
 
-	const previewData = $derived(patientData.slice(0, previewRowsData));
-	const previewIndex = $derived(indexData.slice(0, previewRowsIndex));
+	// New: paginated previews
+	const paginatedPreviewData = $derived(
+		patientData.slice(
+			(currentPreviewDataPage - 1) * previewItemsPerPage,
+			currentPreviewDataPage * previewItemsPerPage
+		)
+	);
+
+	const paginatedPreviewIndex = $derived(
+		indexData.slice(
+			(currentPreviewIndexPage - 1) * previewItemsPerPage,
+			currentPreviewIndexPage * previewItemsPerPage
+		)
+	);
+
+	const totalPreviewDataPages = $derived(Math.ceil(patientData.length / previewItemsPerPage));
+	const totalPreviewIndexPages = $derived(Math.ceil(indexData.length / previewItemsPerPage));
 
 	const totalIndexPages = $derived(Math.ceil(indexData.length / itemsPerPage));
 	const totalResultsPages = $derived(Math.ceil(results.length / itemsPerPage));
 
 	async function changedSetting() {
-		if (fileInput && patientData.length > 0 && indexData.length > 0) {
-			calculateDAOH();
+		if (patientData.length > 0 && indexData.length > 0) {
+			await calculateDAOH();
 		}
 	}
 
@@ -172,13 +190,19 @@
 
 		isGeneratingIndex = false;
 		currentPageIndex = 1;
+
+		// Automatically trigger calculation after index is (re)generated
+		if (indexData.length > 0) {
+			await calculateDAOH();
+		}
 	}
 
 	function handleIndexGenerated(newIndexData: IndexEntry[]) {
 		indexData = newIndexData;
 		currentPageIndex = 1;
+		currentPreviewIndexPage = 1;
 
-		// Auto-calculate DAOH when index dates are set
+		// Auto-calculate DAOH when index dates are set / changed
 		if (indexData.length > 0) {
 			calculateDAOH();
 		}
@@ -298,6 +322,7 @@
 			{#if patientData.length > 0}
 				<div class="data-preview">
 					<h4>Data Preview ({patientData.length} rows)</h4>
+
 					<div class="table-container">
 						<table class="preview-table">
 							<thead>
@@ -309,7 +334,7 @@
 								</tr>
 							</thead>
 							<tbody>
-								{#each previewData as row}
+								{#each paginatedPreviewData as row}
 									<tr>
 										<td>{row.patientID}</td>
 										<td>{formatDateForDisplay(row.admission)}</td>
@@ -320,9 +345,33 @@
 							</tbody>
 						</table>
 					</div>
-					{#if patientData.length > previewRowsData}
+
+					{#if totalPreviewDataPages > 1}
+						<div class="preview-pagination">
+							<button
+								disabled={currentPreviewDataPage === 1}
+								onclick={() => (currentPreviewDataPage = Math.max(1, currentPreviewDataPage - 1))}
+							>
+								Prev
+							</button>
+							<span>Page {currentPreviewDataPage} of {totalPreviewDataPages}</span>
+							<button
+								disabled={currentPreviewDataPage === totalPreviewDataPages}
+								onclick={() =>
+									(currentPreviewDataPage = Math.min(
+										totalPreviewDataPages,
+										currentPreviewDataPage + 1
+									))}
+							>
+								Next
+							</button>
+						</div>
+					{/if}
+
+					{#if patientData.length > previewItemsPerPage}
 						<small class="preview-note"
-							>Showing first {previewRowsData} of {patientData.length} rows</small
+							>Showing page {currentPreviewDataPage} ({paginatedPreviewData.length} rows) of {patientData.length}
+							total</small
 						>
 					{/if}
 				</div>
@@ -339,6 +388,7 @@
 				{#if indexData.length > 0}
 					<div class="data-preview">
 						<h4>Index Preview ({indexData.length} patients)</h4>
+
 						<div class="table-container">
 							<table class="preview-table">
 								<thead>
@@ -348,13 +398,11 @@
 									</tr>
 								</thead>
 								<tbody>
-									{#each previewIndex as entry}
+									{#each paginatedPreviewIndex as entry}
 										<tr>
 											<td>{entry.patientID}</td>
-
 											<td class="date-cell">
 												{#if editingPatientId === entry.patientID}
-													<!-- Edit mode -->
 													<input
 														type="date"
 														class="date-input"
@@ -370,7 +418,7 @@
 																	found.indexDate = new Date(val);
 																	entry.indexDate = found.indexDate;
 																}
-																calculateDAOH();
+																calculateDAOH(); // <--- trigger recalc here too
 															}
 															editingPatientId = null;
 														}}
@@ -380,7 +428,6 @@
 														}}
 													/>
 												{:else}
-													<!-- Display mode -->
 													<span class="date-display">
 														{formatDateForDisplay(entry.indexDate)}
 														<button
@@ -399,9 +446,34 @@
 								</tbody>
 							</table>
 						</div>
-						{#if indexData.length > previewRowsIndex}
+
+						{#if totalPreviewIndexPages > 1}
+							<div class="preview-pagination">
+								<button
+									disabled={currentPreviewIndexPage === 1}
+									onclick={() =>
+										(currentPreviewIndexPage = Math.max(1, currentPreviewIndexPage - 1))}
+								>
+									Prev
+								</button>
+								<span>Page {currentPreviewIndexPage} of {totalPreviewIndexPages}</span>
+								<button
+									disabled={currentPreviewIndexPage === totalPreviewIndexPages}
+									onclick={() =>
+										(currentPreviewIndexPage = Math.min(
+											totalPreviewIndexPages,
+											currentPreviewIndexPage + 1
+										))}
+								>
+									Next
+								</button>
+							</div>
+						{/if}
+
+						{#if indexData.length > previewItemsPerPage}
 							<small class="preview-note"
-								>Showing first {previewRowsIndex} of {indexData.length} patients</small
+								>Showing page {currentPreviewIndexPage} ({paginatedPreviewIndex.length} rows) of {indexData.length}
+								total</small
 							>
 						{/if}
 					</div>
@@ -490,6 +562,27 @@
 </main>
 
 <style>
+	/* ... existing styles ... */
+
+	.preview-pagination {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		gap: 1rem;
+		margin: 1rem 0;
+		font-size: 0.9rem;
+	}
+
+	.preview-pagination button {
+		padding: 0.4rem 0.9rem;
+		font-size: 0.85rem;
+	}
+
+	.preview-pagination button:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
 	main {
 		font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
 		margin: 0 auto;

@@ -21,6 +21,7 @@
 	let isProcessing = $state(false);
 
 	async function handleGenerate() {
+		onIndexGenerated([]); // Clear previous data
 		if (selectedMethod === 'first-admission') {
 			await generateFirstAdmissionDates();
 		} else if (selectedMethod === 'same-date') {
@@ -147,20 +148,12 @@
 
 <div class="index-manager">
 	<div class="method-selector">
-		<label class="radio-option">
-			<input type="radio" bind:group={selectedMethod} value="first-admission" />
-			<span>1st Admission</span>
-		</label>
-
-		<label class="radio-option">
-			<input type="radio" bind:group={selectedMethod} value="same-date" />
-			<span>Same Date for All</span>
-		</label>
-
-		<label class="radio-option">
-			<input type="radio" bind:group={selectedMethod} value="upload" />
-			<span>Upload Index Dates</span>
-		</label>
+		<select id="index-method-select" bind:value={selectedMethod} onchange={handleGenerate}>
+			<option value="" disabled selected>Select method…</option>
+			<option value="first-admission">1st Admission</option>
+			<option value="same-date">Same Date for All</option>
+			<option value="upload">Upload Index Dates</option>
+		</select>
 	</div>
 
 	{#if selectedMethod === 'same-date'}
@@ -176,16 +169,6 @@
 		<div class="upload-section">
 			<input type="file" accept=".csv" bind:this={uploadFile} onchange={handleUploadFile} />
 		</div>
-	{/if}
-
-	{#if selectedMethod !== 'upload'}
-		<button
-			onclick={handleGenerate}
-			disabled={isProcessing || (selectedMethod === 'same-date' && !sameDateValue)}
-			class="generate-btn"
-		>
-			{isProcessing ? 'Generating...' : 'Generate Index Dates'}
-		</button>
 	{/if}
 </div>
 
