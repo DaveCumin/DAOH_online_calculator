@@ -12,6 +12,7 @@
 	import type { PatientEvent, IndexEntry, DAOHResult, CalculationSettings } from '$lib/types';
 	import HeaderMapper from '$lib/HeaderMapper.svelte';
 	import DAOHStatistics from '$lib/DAOHStatistics.svelte';
+	import IndexDateManager from '$lib/IndexDateManager.svelte';
 
 	// State variables
 	let patientData: PatientEvent[] = $state([]);
@@ -40,8 +41,8 @@
 	let parseProgress = $state(0);
 	let isParsing = $state(false);
 
-	let indexProgress = $state(0);
 	let isGeneratingIndex = $state(false);
+	let indexProgress = $state(0);
 
 	let calcProgress = $state(0);
 	let isCalculating = $state(false);
@@ -110,18 +111,8 @@
 		groupedPatientData = groupPatientData(patientData);
 		isParsing = false;
 
-		// Generate index dates with progress
-		isGeneratingIndex = true;
-		indexProgress = 0;
-
-		indexData = await generateDefaultIndexDates(patientData, (pct) => {
-			indexProgress = pct;
-		});
-
-		isGeneratingIndex = false;
-
-		//do the calculations
-		calculateDAOH();
+		// Auto-generate index dates after loading data
+		await regenerateIndex();
 	}
 
 	// Derived paginated data
@@ -139,7 +130,7 @@
 	const totalResultsPages = $derived(Math.ceil(results.length / itemsPerPage));
 
 	async function changedSetting() {
-		if (fileInput && patientData.length > 0) {
+		if (fileInput && patientData.length > 0 && indexData.length > 0) {
 			calculateDAOH();
 		}
 	}
@@ -183,6 +174,16 @@
 		currentPageIndex = 1;
 	}
 
+	function handleIndexGenerated(newIndexData: IndexEntry[]) {
+		indexData = newIndexData;
+		currentPageIndex = 1;
+
+		// Auto-calculate DAOH when index dates are set
+		if (indexData.length > 0) {
+			calculateDAOH();
+		}
+	}
+
 	function downloadResults() {
 		if (results.length === 0) return;
 
@@ -210,7 +211,6 @@
 
 	$effect(() => {
 		if (!isParsing) parseProgress = 0;
-		if (!isGeneratingIndex) indexProgress = 0;
 		if (!isCalculating) calcProgress = 0;
 	});
 </script>
@@ -277,9 +277,9 @@
 				<label>
 					Date format:
 					<select bind:value={dateFormat} onchange={dealWithData} disabled={!columnMapping}>
-						<option value="dmy">DD/MM/YY or DD/MM/YYYY</option>
-						<option value="mdy">MM/DD/YY or MM/DD/YYYY</option>
-						<option value="ymd">YYYY-MM-DD</option>
+						<option value="dmy">D/M/Y</option>
+						<option value="mdy">M/D/Y</option>
+						<option value="ymd">Y-M-D</option>
 					</select>
 				</label>
 			</div>
@@ -334,16 +334,7 @@
 			<h3>Index Dates</h3>
 
 			{#if patientData.length > 0}
-				<button onclick={regenerateIndex} disabled={isGeneratingIndex} class="action-btn">
-					Generate Default Index Dates
-				</button>
-
-				{#if isGeneratingIndex}
-					<div class="progress">
-						<label>Building patient index… {indexProgress}%</label>
-						<progress value={indexProgress} max="100"></progress>
-					</div>
-				{/if}
+				<IndexDateManager {patientData} {dateFormat} onIndexGenerated={handleIndexGenerated} />
 
 				{#if indexData.length > 0}
 					<div class="data-preview">

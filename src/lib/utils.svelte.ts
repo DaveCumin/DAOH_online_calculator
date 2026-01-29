@@ -212,7 +212,12 @@ export function mergeOverlaps(
 	const relevant: PatientEvent[] = [];
 	for (const event of events) {
 		if (event.discharge.getTime() >= daohStartMs && event.admission.getTime() <= daohEndMs) {
-			relevant.push(event);
+			const clippedEvent = { ...event };
+			// Clip admission to index date if it starts earlier
+			if (clippedEvent.admission.getTime() < daohStartMs) {
+				clippedEvent.admission = new Date(daohStartMs);
+			}
+			relevant.push(clippedEvent);
 		}
 	}
 
