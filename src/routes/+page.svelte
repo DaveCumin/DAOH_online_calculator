@@ -205,6 +205,8 @@
 		// Auto-calculate DAOH when index dates are set / changed
 		if (indexData.length > 0) {
 			calculateDAOH();
+		} else {
+			results = [];
 		}
 	}
 
