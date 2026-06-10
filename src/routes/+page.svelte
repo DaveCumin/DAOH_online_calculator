@@ -410,23 +410,21 @@
 														class="date-input"
 														value={formatDate(entry.indexDate)}
 														autofocus
-														onchange={(e) => {
-															const val = e.currentTarget.value;
-															if (val) {
-																const found = indexData.find(
-																	(d) => d.patientID === entry.patientID
-																);
-																if (found) {
-																	found.indexDate = new Date(val);
-																	entry.indexDate = found.indexDate;
-																}
-																calculateDAOH(); // <--- trigger recalc here too
-															}
-															editingPatientId = null;
-														}}
-														onblur={() => (editingPatientId = null)}
 														onkeydown={(e) => {
-															if (e.key === 'Escape') editingPatientId = null;
+															if (e.key === 'Enter') {
+																const val = e.currentTarget.value;
+																if (val) {
+																	const found = indexData.find(
+																		(d) => d.patientID === entry.patientID
+																	);
+																	if (found) {
+																		found.indexDate = new Date(val);
+																		entry.indexDate = found.indexDate;
+																	}
+																	calculateDAOH(); // <--- trigger recalc here too
+																}
+																editingPatientId = null;
+															}
 														}}
 													/>
 												{:else}
@@ -553,7 +551,7 @@
 								<td>{r.dih}</td>
 								<td>{r.dd}</td>
 								<td class="highlight">{r.daoh}</td>
-								<td class="highlight">{r.daohPC}%</td>
+								<td class="highlight">{r.daohPC.toFixed(2)}%</td>
 							</tr>
 						{/each}
 					</tbody>

@@ -73,28 +73,28 @@
 			<div class="stat-card">
 				<div class="stat-label">Median DAOH</div>
 				<div class="stat-value">{stats().medianDays.toFixed(1)} days</div>
-				<div class="stat-sub">{stats().medianPercent.toFixed(1)}%</div>
+				<div class="stat-sub">{stats().medianPercent.toFixed(2)}%</div>
 			</div>
 
 			<div class="stat-card">
 				<div class="stat-label">Mean DAOH</div>
 				<div class="stat-value">{stats().meanDays.toFixed(1)} days</div>
-				<div class="stat-sub">{stats().meanPercent.toFixed(1)}%</div>
+				<div class="stat-sub">{stats().meanPercent.toFixed(2)}%</div>
 			</div>
 
 			<div class="stat-card">
 				<div class="stat-label">20th Percentile</div>
-				<div class="stat-value">{stats().p20}%</div>
+				<div class="stat-value">{stats().p20.toFixed(2)}%</div>
 			</div>
 
 			<div class="stat-card">
 				<div class="stat-label">80th Percentile</div>
-				<div class="stat-value">{stats().p80}%</div>
+				<div class="stat-value">{stats().p80.toFixed(2)}%</div>
 			</div>
 
 			<div class="stat-card">
 				<div class="stat-label">Range</div>
-				<div class="stat-value">{stats().min}% - {stats().max}%</div>
+				<div class="stat-value">{stats().min.toFixed(2)}% - {stats().max.toFixed(2)}%</div>
 			</div>
 		</div>
 

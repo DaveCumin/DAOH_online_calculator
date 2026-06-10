@@ -312,11 +312,11 @@ export function calculateDAOHForPatient(
 
 	return {
 		Nadmins: merged.length,
-		dih: Math.round(dih * 100) / 100,
-		dd: Math.round(dd * 100) / 100,
-		overlap: Math.round(overlap * 100) / 100,
-		daoh: Math.round(daoh * 100) / 100,
-		daohPC: daohPeriod > 0 ? Math.round((100 * daoh) / daohPeriod) : 0
+		dih: (dih * 100) / 100,
+		dd: (dd * 100) / 100,
+		overlap: (overlap * 100) / 100,
+		daoh: (daoh * 100) / 100,
+		daohPC: daohPeriod > 0 ? (100 * daoh) / daohPeriod : 0
 	};
 }
 
