@@ -1,7 +1,17 @@
 {
 	"name": "daoh-online",
+	"author": "David Cumin <d.cumin@auckland.ac.nz>",
+	"license": "MIT",
 	"private": true,
-	"version": "0.0.1",
+	"version": "1.0.0",
+	"description": "Browser-based calculator for Days Alive and Out of Hospital (DAOH) from admission-event CSVs. Runs entirely client-side.",
+	"keywords": [
+		"daoh",
+		"days-alive-out-of-hospital",
+		"perioperative-outcomes",
+		"health-services-research",
+		"sveltekit"
+	],
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev",

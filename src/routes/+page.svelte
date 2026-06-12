@@ -53,6 +53,12 @@
 	let theFile = $state();
 	let csvHeaders: string[] = $state([]);
 	let showHeaderMapper = $state(false);
+
+	// Help panel visibility
+	let showSettingsHelp = $state(false);
+	let showEventHelp = $state(false);
+	let showIndexHelp = $state(false);
+
 	let columnMapping = $state<{
 		patientID: string;
 		admission: string;
@@ -255,7 +261,46 @@
 	<div class="grid-container">
 		<!-- Settings Box -->
 		<div class="box settings-box">
-			<h3>Settings</h3>
+			<div class="section-header">
+				<h3>Settings</h3>
+				<button
+					type="button"
+					class="help-btn"
+					aria-expanded={showSettingsHelp}
+					aria-label="Show help for settings"
+					title="What do these settings mean?"
+					onclick={() => (showSettingsHelp = !showSettingsHelp)}
+				>
+					?
+				</button>
+			</div>
+
+			{#if showSettingsHelp}
+				<div class="help-panel" role="region" aria-label="Settings help">
+					<p>
+						<strong>DAOH Period (days):</strong> The window over which DAOH is calculated, starting at
+						each patient's index date. Typical values are 30, 90, 180, or 365 days.
+					</p>
+					<p>
+						<strong>Merge gap threshold (hours):</strong> Admissions separated by less than this gap are
+						merged into a single hospital stay (e.g. a re-admission within 12 h is counted as one episode).
+					</p>
+					<p><strong>Calculation Type:</strong></p>
+					<ul>
+						<li>
+							<em>Days</em>: counts each calendar day touched by an admission (both admission and
+							discharge days count).
+						</li>
+						<li><em>Nights</em>: counts only nights spent in hospital (midnight crossings).</li>
+						<li><em>Exact</em>: uses precise time between admission and discharge.</li>
+					</ul>
+					<p>
+						<strong>Set DAOH=0 if patient died:</strong> When ticked, deceased patients are assigned DAOH
+						= 0 for the whole period instead of partial credit up to the date of death.
+					</p>
+				</div>
+			{/if}
+
 			<div class="form-group">
 				<label>
 					DAOH Period (days):
@@ -298,7 +343,49 @@
 
 		<!-- Upload CSV Box -->
 		<div class="box upload-box">
-			<h3>Upload CSV</h3>
+			<div class="section-header">
+				<h3>Event data</h3>
+				<button
+					type="button"
+					class="help-btn"
+					aria-expanded={showEventHelp}
+					aria-label="Show help for event data"
+					title="What format should the event data be in?"
+					onclick={() => (showEventHelp = !showEventHelp)}
+				>
+					?
+				</button>
+			</div>
+
+			{#if showEventHelp}
+				<div class="help-panel" role="region" aria-label="Event data help">
+					<p>
+						Upload a CSV of hospital admission events. One row per admission episode; multiple rows
+						per patient are expected.
+					</p>
+					<p><strong>Required columns</strong> (you'll map them after upload):</p>
+					<ul>
+						<li><strong>Patient ID:</strong> unique identifier per patient.</li>
+						<li><strong>Admission date:</strong> when the patient was admitted.</li>
+						<li><strong>Discharge date:</strong> when the patient was discharged.</li>
+						<li>
+							<strong>Date of death</strong> (optional): used together with the "Set DAOH=0 if patient
+							died" setting.
+						</li>
+					</ul>
+					<p><strong>Date format</strong> (must match what's in the CSV):</p>
+					<ul>
+						<li><em>D/M/Y</em>: e.g. 25/12/2024</li>
+						<li><em>M/D/Y</em>: e.g. 12/25/2024</li>
+						<li><em>Y-M-D</em>: e.g. 2024-12-25 (ISO)</li>
+					</ul>
+					<p>
+						Separators may be <code>/</code>, <code>-</code>, or <code>.</code>. Empty date-of-death
+						cells are treated as "still alive".
+					</p>
+				</div>
+			{/if}
+
 			<div class="form-group">
 				<label>
 					Date format:
@@ -382,7 +469,49 @@
 
 		<!-- Index Dates Box -->
 		<div class="box index-box">
-			<h3>Index Dates</h3>
+			<div class="section-header">
+				<h3>Index Dates</h3>
+				<button
+					type="button"
+					class="help-btn"
+					aria-expanded={showIndexHelp}
+					aria-label="Show help for index dates"
+					title="What is an index date and what are the options?"
+					onclick={() => (showIndexHelp = !showIndexHelp)}
+				>
+					?
+				</button>
+			</div>
+
+			{#if showIndexHelp}
+				<div class="help-panel" role="region" aria-label="Index dates help">
+					<p>
+						The <strong>index date</strong> is the anchor from which DAOH is measured for each patient.
+						Each patient gets exactly one index date.
+					</p>
+					<p><strong>Generation options:</strong></p>
+					<ul>
+						<li>
+							<strong>1st Admission:</strong> automatically uses each patient's earliest admission date
+							in the uploaded event data.
+						</li>
+						<li>
+							<strong>Same Date for All:</strong> applies a single chosen calendar date to every patient
+							(useful for fixed cohort start dates).
+						</li>
+						<li>
+							<strong>Upload Index Dates:</strong> provide your own CSV with at least a Patient ID column
+							and an Index Date column; you'll map the columns after upload. If a patient appears more
+							than once, only the first occurrence is kept. Dates are parsed using the date format selected
+							in the Event data section.
+						</li>
+					</ul>
+					<p>
+						After generation, you can edit any individual index date by clicking the pencil icon in
+						the preview table; results will recalculate automatically.
+					</p>
+				</div>
+			{/if}
 
 			{#if patientData.length > 0}
 				<IndexDateManager {patientData} {dateFormat} onIndexGenerated={handleIndexGenerated} />
@@ -603,6 +732,93 @@
 		color: #34495e;
 		border-bottom: 2px solid #3498db;
 		padding-bottom: 0.5rem;
+	}
+
+	.section-header {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 0.5rem;
+		border-bottom: 2px solid #3498db;
+		margin-bottom: 1rem;
+		padding-bottom: 0.5rem;
+	}
+
+	.section-header h3 {
+		margin: 0;
+		border-bottom: none;
+		padding-bottom: 0;
+		flex: 1;
+	}
+
+	.help-btn {
+		flex: 0 0 auto;
+		width: 1.75rem;
+		height: 1.75rem;
+		padding: 0;
+		border-radius: 50%;
+		background-color: #ecf0f1;
+		color: #34495e;
+		border: 1px solid #bdc3c7;
+		font-weight: 700;
+		font-size: 1rem;
+		line-height: 1;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition:
+			background-color 0.2s ease,
+			color 0.2s ease,
+			border-color 0.2s ease;
+	}
+
+	.help-btn:hover {
+		background-color: #3498db;
+		color: white;
+		border-color: #3498db;
+	}
+
+	.help-btn[aria-expanded='true'] {
+		background-color: #3498db;
+		color: white;
+		border-color: #2980b9;
+	}
+
+	.help-panel {
+		background: #f4faff;
+		border: 1px solid #c8e0f4;
+		border-left: 4px solid #3498db;
+		border-radius: 4px;
+		padding: 0.75rem 1rem;
+		margin-bottom: 1rem;
+		font-size: 0.9rem;
+		color: #34495e;
+		line-height: 1.45;
+	}
+
+	.help-panel p {
+		margin: 0 0 0.5rem 0;
+	}
+
+	.help-panel p:last-child {
+		margin-bottom: 0;
+	}
+
+	.help-panel ul {
+		margin: 0 0 0.5rem 1.25rem;
+		padding: 0;
+	}
+
+	.help-panel li {
+		margin-bottom: 0.25rem;
+	}
+
+	.help-panel code {
+		background: #e1ecf4;
+		padding: 0.05rem 0.3rem;
+		border-radius: 3px;
+		font-size: 0.85em;
 	}
 
 	h4 {

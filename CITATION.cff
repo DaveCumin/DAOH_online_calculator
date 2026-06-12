@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite both this web application and the related R package listed under 'references'."
+title: "DAOH Calculator (DAOH Online): a browser-based calculator for Days Alive and Out of Hospital"
+abstract: >-
+  A browser-based static web application that computes Days Alive and Out of
+  Hospital (DAOH) from a CSV of admission events and configurable index dates.
+  All processing happens client-side; no patient data is transmitted off the
+  user's machine.
+type: software
+authors:
+  - family-names: Cumin
+    given-names: David
+    email: d.cumin@auckland.ac.nz
+version: "1.0.0"
+date-released: "2026-06-13"
+license: MIT
+keywords:
+  - DAOH
+  - days alive and out of hospital
+  - perioperative outcomes
+  - health services research
+  - patient-centred outcome
+references:
+  - type: software
+    title: "DAOH: Days Alive and Out of Hospital calculator (R package)"
+    authors:
+      - family-names: Cumin
+        given-names: David
+    doi: 10.5281/zenodo.20671491
+    url: "https://doi.org/10.5281/zenodo.20671491"
